@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Verify OTP</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+</head>
+<body class="bg-gray-100 flex items-center justify-center h-screen font-sans">
+
+    <div class="bg-white p-8 rounded-lg shadow-lg w-full max-w-md text-center" x-data="{
+        otp: '',
+        visitorEmail: localStorage.getItem('visitorEmail') || 'your email',
+        loading: false,
+        errorMessage: '',
+        submitOtp() {
+            this.loading = true;
+            this.errorMessage = '';
+            fetch('/api/public/visitor/verify-otp', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ otp: this.otp })
+            })
+            .then(response => {
+                if (!response.ok) {
+                   return response.text().then(text => { throw new Error(text || 'Verification failed') });
+                }
+                return response.text();
+            })
+            .then(data => {
+                // On success, clear stored email and redirect to success page
+                localStorage.removeItem('visitorEmail');
+                window.location.href = '/success';
+            })
+            .catch(error => {
+                this.errorMessage = error.message;
+            })
+            .finally(() => {
+                this.loading = false;
+            });
+        }
+    }">
+        <h1 class="text-2xl font-bold text-gray-800 mb-2">Check Your Email</h1>
+        <p class="text-gray-600 mb-6">
+            We've sent a 6-digit code to <strong x-text="visitorEmail"></strong>.
+            Please enter it below.
+        </p>
+
+        <!-- OTP Form -->
+        <form @submit.prevent="submitOtp">
+            <div class="mb-6">
+                <label for="otp" class="block text-gray-700 font-semibold mb-2 sr-only">OTP</label>
+                <input type="text" id="otp" x-model="otp" maxlength="6"
+                       class="w-full px-4 py-3 text-center text-2xl tracking-[1em] border rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                       placeholder="------" required>
+            </div>
+
+            <!-- Error Message Display -->
+            <div x-show="errorMessage" class="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded-lg relative mb-4" role="alert">
+                <strong class="font-bold">Error: </strong>
+                <span class="block sm:inline" x-text="errorMessage"></span>
+            </div>
+
+            <!-- Submit Button -->
+            <button type="submit" :disabled="loading"
+                    class="w-full bg-indigo-600 text-white font-bold py-3 px-4 rounded-lg hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-opacity-50 transition-colors disabled:bg-indigo-300">
+                <span x-show="!loading">Verify and Check In</span>
+                <span x-show="loading">Verifying...</span>
+            </button>
+        </form>
+         <p class="text-sm text-gray-500 mt-4">
+            Didn't receive the email? <a href="/" class="text-indigo-600 hover:underline">Register again</a>.
+        </p>
+    </div>
+
+</body>
+</html>

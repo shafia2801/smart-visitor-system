@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Admin Dashboard</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/sockjs-client@1/dist/sockjs.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/stompjs@2.3.3/lib/stomp.min.js"></script>
+    <style>
+        @keyframes flash { 0%, 100% { background-color: inherit; } 50% { background-color: #93c5fd; } }
+        .flash-animation { animation: flash 1.5s ease-in-out; }
+    </style>
+</head>
+<body class="bg-gray-100 font-sans">
+    <div class="min-h-screen" x-data="{
+        stompClient: null,
+        isConnected: false,
+        newVisits: [],
+        initialVisits: [],
+        searchQuery: '',
+        get filteredInitialVisits() {
+            if (!this.searchQuery) return this.initialVisits;
+            return this.initialVisits.filter(v => v.visitor.name.toLowerCase().includes(this.searchQuery.toLowerCase()));
+        },
+        init() {
+            this.initialVisits = JSON.parse(document.getElementById('initial-visits-data').textContent || '[]');
+            this.connect();
+        },
+        checkOut(event) {
+            const visitId = event.currentTarget.dataset.visitId;
+            if (!confirm('Are you sure you want to check out this visitor?')) return;
+            fetch(`/admin/checkout/${visitId}`, { method: 'POST' })
+                .then(response => {
+                    if (!response.ok) return response.text().then(text => { throw new Error(text) });
+                    this.initialVisits = this.initialVisits.filter(v => v.id != visitId);
+                })
+                .catch(error => alert('Error: ' + error.message));
+        },
+        connect() {
+            const socket = new SockJS('/ws');
+            this.stompClient = Stomp.over(socket);
+            this.stompClient.connect({}, (frame) => {
+                this.isConnected = true;
+                this.stompClient.subscribe('/topic/dashboard', (message) => {
+                    const newVisit = JSON.parse(message.body);
+                    this.newVisits.unshift(newVisit);
+                });
+            }, (error) => {
+                this.isConnected = false;
+                setTimeout(() => this.connect(), 5000);
+            });
+        }
+    }" x-init="init()">
+        <!-- Header -->
+        <header class="bg-white shadow-md">
+            <div class="max-w-7xl mx-auto py-4 px-4 sm:px-6 lg:px-8 flex justify-between items-center">
+                <h1 class="text-2xl font-bold text-gray-800">Visitor Dashboard</h1>
+                <div>
+                    <a href="/admin/history" class="text-indigo-600 hover:underline mr-4">View History</a>
+                    <form th:action="@{/logout}" method="post" class="inline">
+                        <button type="submit" class="bg-red-500 text-white font-semibold py-2 px-4 rounded-lg hover:bg-red-600">Logout</button>
+                    </form>
+                </div>
+            </div>
+        </header>
+
+        <!-- Main Content -->
+        <main class="max-w-7xl mx-auto py-6 sm:px-6 lg:px-8">
+            <div class="bg-white p-6 rounded-lg shadow-lg">
+                <div class="flex justify-between items-center mb-4">
+                    <h2 class="text-xl font-semibold text-gray-700">Currently Checked-in Visitors</h2>
+                    <input type="text" x-model="searchQuery" placeholder="Search by name..." class="w-1/2 p-2 border rounded-lg">
+                </div>
+                <div class="mb-4 p-3 rounded-lg text-sm font-medium" :class="isConnected ? 'bg-green-100 text-green-800' : 'bg-yellow-100 text-yellow-800'">
+                    <span x-text="isConnected ? '● Real-time connection active' : '○ Attempting to connect...'"></span>
+                </div>
+                <div class="overflow-x-auto">
+                    <table class="min-w-full bg-white">
+                        <thead class="bg-gray-200">
+                            <tr>
+                                <th class="py-3 px-4 text-left">Visitor Name</th>
+                                <th class="py-3 px-4 text-left">Phone Number</th>
+                                <th class="py-3 px-4 text-left">Purpose</th>
+                                <th class="py-3 px-4 text-left">Check-in Time</th>
+                                <th class="py-3 px-4 text-left">Status</th> <!-- ADDED HEADER -->
+                                <th class="py-3 px-4 text-left">Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody id="visitor-log">
+                            <template x-for="visit in newVisits" :key="visit.checkInTime">
+                                <tr class="border-b hover:bg-gray-50 flash-animation">
+                                    <td class="py-3 px-4" x-text="visit.visitorName"></td>
+                                    <td class="py-3 px-4">-</td>
+                                    <td class="py-3 px-4" x-text="visit.purpose"></td>
+                                    <td class="py-3 px-4" x-text="new Date(visit.checkInTime).toLocaleString()"></td>
+                                    <!-- ADDED STATUS CELL -->
+                                    <td class="py-3 px-4">
+                                        <span class="px-2 py-1 text-xs font-semibold rounded-full bg-green-200 text-green-800" x-text="visit.status.replace('_', ' ')"></span>
+                                    </td>
+                                    <td class="py-3 px-4"></td>
+                                </tr>
+                            </template>
+                            <template x-for="visit in filteredInitialVisits" :key="visit.id">
+                                <tr :id="'visit-row-' + visit.id" class="border-b hover:bg-gray-50">
+                                    <td class="py-3 px-4" x-text="visit.visitor.name"></td>
+                                    <td class="py-3 px-4" x-text="visit.visitor.phoneNumber || '-'"></td>
+                                    <td class="py-3 px-4" x-text="visit.purpose"></td>
+                                    <td class="py-3 px-4" x-text="new Date(visit.checkInTime).toLocaleString()"></td>
+                                    <!-- ADDED STATUS CELL -->
+                                    <td class="py-3 px-4">
+                                        <span class="px-2 py-1 text-xs font-semibold rounded-full bg-green-200 text-green-800" x-text="visit.status.replace('_', ' ')"></span>
+                                    </td>
+                                    <td class="py-3 px-4">
+                                        <button @click="checkOut($event)" :data-visit-id="visit.id" class="bg-yellow-500 text-white text-xs font-semibold py-1 px-3 rounded-full hover:bg-yellow-600">Check Out</button>
+                                    </td>
+                                </tr>
+                            </template>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </main>
+    </div>
+    <script id="initial-visits-data" type="application/json" th:utext="${visitsJson}"></script>
+</body>
+</html>
